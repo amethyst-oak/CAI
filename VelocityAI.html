@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>VelocityAI</title>
+    <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@300;400;500&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/icon?family=Material+Icons" rel="stylesheet">
+    <style>
+        :root { --primary: #3F51B5; --primary-dark: #303F9F; --bg: #E0E0E0; }
+        * { box-sizing: border-box; }
+        html, body { height: 100%; margin: 0; overflow: hidden; position: fixed; width: 100%; }
+        body { font-family: 'Roboto', sans-serif; display: flex; flex-direction: column; height: 100dvh; background: var(--bg); }
+        
+        header { 
+            height: 56px; background: var(--primary); color: white; 
+            display: flex; align-items: center; padding: 0 16px; 
+            box-shadow: 0 2px 4px rgba(0,0,0,0.24); z-index: 10;
+        }
+        .title { margin-left: 32px; font-size: 20px; font-weight: 500; flex-grow: 1; }
+
+        /* Drawer & Settings */
+        #drawer { 
+            position: fixed; left: -305px; top: 0; width: 300px; height: 100%; 
+            background: white; transition: 0.3s cubic-bezier(0.4, 0, 0.2, 1); z-index: 100; 
+            box-shadow: 5px 0 15px rgba(0,0,0,0.2); display: flex; flex-direction: column;
+        }
+        #drawer.open { left: 0; }
+        .drawer-header { height: 140px; background: var(--primary-dark); padding: 16px; color: white; display: flex; flex-direction: column; justify-content: flex-end; }
+        .drawer-header h2 { margin: 0; font-size: 22px; }
+        .drawer-header p { margin: 4px 0 0; font-size: 12px; opacity: 0.8; }
+        
+        .drawer-content { flex: 1; overflow-y: auto; padding-top: 8px; }
+        .section-title { padding: 16px 16px 8px; font-size: 12px; font-weight: 500; color: var(--primary); text-transform: uppercase; }
+        .drawer-item { padding: 14px 16px; display: flex; align-items: center; gap: 24px; cursor: pointer; transition: 0.2s; }
+        .drawer-item:active { background: #e0e0e0; }
+        .drawer-item i { color: #757575; }
+        .drawer-item span { flex: 1; font-size: 15px; color: #212121; }
+
+        #overlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.5); z-index: 50; }
+        #overlay.active { display: block; }
+
+        /* Chat UI */
+        #chat-window { flex: 1; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; background: #e5ddd5; }
+        .bubble { max-width: 85%; padding: 10px 14px; margin: 4px 0; font-size: 15px; box-shadow: 0 1px 1px rgba(0,0,0,0.1); border-radius: 8px; }
+        .user { align-self: flex-end; background: #DCF8C6; border-bottom-right-radius: 0; }
+        .ai { align-self: flex-start; background: white; border-bottom-left-radius: 0; }
+
+        .input-bar { background: white; padding: 8px 12px; padding-bottom: calc(8px + env(safe-area-inset-bottom)); display: flex; align-items: center; box-shadow: 0 -2px 5px rgba(0,0,0,0.05); }
+        .edit-text { flex: 1; border: none; padding: 12px 16px; font-size: 16px; outline: none; background: #f1f3f4; border-radius: 24px; }
+        .send-fab { width: 48px; height: 48px; background: var(--primary); color: white; border: none; border-radius: 50%; display: flex; align-items: center; justify-content: center; box-shadow: 0 2px 4px rgba(0,0,0,0.2); margin-left: 8px; }
+
+        /* Dialogs */
+        .modal { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.8); z-index: 200; align-items: center; justify-content: center; padding: 20px; }
+        .dialog { background: white; width: 100%; max-width: 320px; padding: 24px; border-radius: 4px; }
+        .dialog input, .dialog select { width: 100%; border: none; border-bottom: 2px solid var(--primary); padding: 8px 0; outline: none; margin: 16px 0; font-size: 16px; background: none; }
+    </style>
+</head>
+<body>
+
+<div id="overlay" onclick="toggleMenu()"></div>
+
+<nav id="drawer">
+    <div class="drawer-header">
+        <h2>VelocityAI</h2>
+        <p>Version 2.1.0 (Groq LPU)</p>
+    </div>
+    <div class="drawer-content">
+        <div class="drawer-item" onclick="clearHistory()">
+            <i class="material-icons">chat</i> <span id="ui-new-chat">Новый чат</span>
+        </div>
+        
+        <div class="section-title" id="ui-sec-settings">Настройки</div>
+        
+        <div class="drawer-item" onclick="openModal('key-modal')">
+            <i class="material-icons">vpn_key</i> <span id="ui-set-key">Изменить API ключ</span>
+        </div>
+        
+        <div class="drawer-item" onclick="openModal('lang-modal')">
+            <i class="material-icons">translate</i> <span id="ui-set-lang">Выбор языка</span>
+        </div>
+
+        <div class="drawer-item" onclick="confirmReset()" style="color: #d32f2f;">
+            <i class="material-icons" style="color: #d32f2f;">delete_forever</i> <span id="ui-reset">Удалить все данные</span>
+        </div>
+    </div>
+</nav>
+
+<header>
+    <i class="material-icons" onclick="toggleMenu()" style="cursor:pointer">menu</i>
+    <div class="title">VelocityAI</div>
+</header>
+
+<div id="chat-window"></div>
+
+<div class="input-bar">
+    <input type="text" id="user-input" class="edit-text" placeholder="..." autocomplete="off">
+    <button class="send-fab" id="send-btn" onclick="sendMessage()">
+        <i class="material-icons">send</i>
+    </button>
+</div>
+
+<div id="key-modal" class="modal">
+    <div class="dialog">
+        <h3 id="ui-m-key-head">API Key</h3>
+        <input type="password" id="modal-key-input" placeholder="gsk_...">
+        <div style="text-align:right; color:var(--primary); font-weight:500; cursor:pointer;" onclick="saveKey()">OK</div>
+    </div>
+</div>
+
+<div id="lang-modal" class="modal">
+    <div class="dialog">
+        <h3 id="ui-m-lang-head">Language</h3>
+        <select id="lang-select">
+            <option value="ru">Русский</option>
+            <option value="en">English</option>
+        </select>
+        <div style="text-align:right; color:var(--primary); font-weight:500; cursor:pointer;" onclick="saveLang()">OK</div>
+    </div>
+</div>
+
+<script>
+    const i18n = {
+        ru: {
+            welcome: "Привет, можете начинать писать.",
+            newChat: "Новый чат",
+            secSettings: "Настройки",
+            setKey: "Изменить API ключ",
+            setLang: "Выбор языка",
+            reset: "Удалить все данные",
+            mKeyHead: "Настройка Groq",
+            mLangHead: "Выберите язык",
+            error: "Ошибка",
+            confirm: "Это удалит всю историю и ключ. Уверены?"
+        },
+        en: {
+            welcome: "Hello, you can start writing.",
+            newChat: "New Chat",
+            secSettings: "Settings",
+            setKey: "Change API Key",
+            setLang: "Language",
+            reset: "Reset All Data",
+            mKeyHead: "Groq Setup",
+            mLangHead: "Select Language",
+            error: "Error",
+            confirm: "This will delete all history and keys. Are you sure?"
+        }
+    };
+
+    let currentLang = localStorage.getItem('app_lang') || (navigator.language.startsWith('ru') ? 'ru' : 'en');
+    let ui = i18n[currentLang];
+
+    function applyLang() {
+        document.getElementById('ui-new-chat').innerText = ui.newChat;
+        document.getElementById('ui-sec-settings').innerText = ui.secSettings;
+        document.getElementById('ui-set-key').innerText = ui.setKey;
+        document.getElementById('ui-set-lang').innerText = ui.setLang;
+        document.getElementById('ui-reset').innerText = ui.reset;
+        document.getElementById('ui-m-key-head').innerText = ui.mKeyHead;
+        document.getElementById('ui-m-lang-head').innerText = ui.mLangHead;
+        document.getElementById('user-input').placeholder = "...";
+    }
+
+    window.toggleMenu = () => {
+        document.getElementById('drawer').classList.toggle('open');
+        document.getElementById('overlay').classList.toggle('active');
+    };
+
+    window.openModal = (id) => {
+        document.getElementById(id).style.display = 'flex';
+        toggleMenu();
+    };
+
+    const key = localStorage.getItem('groq_key');
+    let history = JSON.parse(localStorage.getItem('chat_history')) || [];
+    if (!key) document.getElementById('key-modal').style.display = 'flex';
+
+    const win = document.getElementById('chat-window');
+    function render() {
+        win.innerHTML = `<div class="bubble ai">${ui.welcome}</div>`;
+        history.forEach(m => {
+            const c = m.role === 'user' ? 'user' : 'ai';
+            win.innerHTML += `<div class="bubble ${c}">${m.content.replace(/\n/g, '<br>')}</div>`;
+        });
+        win.scrollTop = win.scrollHeight;
+    }
+
+    function saveKey() {
+        const val = document.getElementById('modal-key-input').value;
+        if(val) { localStorage.setItem('groq_key', val.trim()); location.reload(); }
+    }
+
+    function saveLang() {
+        const val = document.getElementById('lang-select').value;
+        localStorage.setItem('app_lang', val);
+        location.reload();
+    }
+
+    function clearHistory() { 
+        localStorage.removeItem('chat_history'); 
+        location.reload(); 
+    }
+
+    function confirmReset() {
+        if(confirm(ui.confirm)) {
+            localStorage.clear();
+            location.reload();
+        }
+    }
+
+    async function sendMessage() {
+        const input = document.getElementById('user-input');
+        const btn = document.getElementById('send-btn');
+        const text = input.value.trim();
+        if(!text || !key || btn.disabled) return;
+
+        history.push({ role: "user", content: text });
+        win.innerHTML += `<div class="bubble user">${text}</div>`;
+        input.value = '';
+        win.scrollTop = win.scrollHeight;
+        btn.disabled = true;
+
+        try {
+            const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+                method: "POST",
+                headers: { "Authorization": `Bearer ${key}`, "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    model: "llama-3.3-70b-versatile",
+                    messages: [{ role: "system", content: `You are VelocityAI. Language: ${currentLang}` }, ...history]
+                })
+            });
+            const data = await response.json();
+            const aiText = data.choices[0].message.content;
+            history.push({ role: "assistant", content: aiText });
+            localStorage.setItem('chat_history', JSON.stringify(history));
+            win.innerHTML += `<div class="bubble ai">${aiText.replace(/\n/g, '<br>')}</div>`;
+        } catch (e) {
+            win.innerHTML += `<div class="bubble ai" style="color:red">${ui.error}: ${e.message}</div>`;
+        } finally {
+            btn.disabled = false;
+            win.scrollTop = win.scrollHeight;
+        }
+    }
+
+    applyLang();
+    render();
+    document.getElementById('user-input').addEventListener('keypress', (e) => { if (e.key === 'Enter') sendMessage(); });
+</script>
+
+</body>
+</html>
